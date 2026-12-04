@@ -2,16 +2,18 @@
 
 FastTask is a keyboard-first macOS menu bar app for capturing tasks and quick notes. Press **⌃⌥Space** from any app to open a floating panel with your tasks on the left and a scratchpad on the right. Press **Return** to save and get back to what you were doing.
 
-## Install
+## Install from source
 
-FastTask requires macOS 13 or later and supports Apple silicon and Intel Macs.
+FastTask runs on macOS 13 or later on Apple silicon and Intel Macs. To build it, install Xcode or the Xcode Command Line Tools with Swift 5.9 or later.
 
-1. Download `FastTask-macOS.zip` from [GitHub Releases](https://github.com/ShintoTuna/fasttask/releases).
-2. Unzip it, drag `FastTask.app` to Applications, and open it. Look for the checklist icon in the menu bar.
+```sh
+git clone https://github.com/ShintoTuna/fasttask.git
+cd fasttask
+./build.sh
+open dist/FastTask.app
+```
 
-These builds are ad hoc signed and may require first-launch approval in System Settings. If macOS blocks the launch and you trust the download, follow [Apple’s instructions for opening the app](https://support.apple.com/en-us/102445).
-
-Releases marked **Prerelease** are automatic development builds from `main`. Versioned releases appear on the same page.
+Look for the checklist icon in the menu bar. To keep FastTask in Applications, quit it, move `dist/FastTask.app` to Applications, and open it from there.
 
 ## Shortcuts
 
@@ -29,16 +31,9 @@ Releases marked **Prerelease** are automatic development builds from `main`. Ver
 
 FastTask stores your entries in `tasks.md` and `dump.md` in `~/Documents/FastTask` by default. You can edit the files in a text editor or choose a different folder from the menu bar. Drafts and preferences are stored locally in macOS app settings.
 
-## Build from source
+## Development
 
-Install Xcode or the Command Line Tools with Swift 5.9 or later, then run:
-
-```sh
-./build.sh
-open dist/FastTask.app
-```
-
-Run `swift test` with full Xcode selected in a macOS desktop session. GitHub Actions runs the tests and packages a universal build for branch pushes and pull requests. A successful push to `main` publishes a prerelease for the pushed commit. A version tag such as `v1.0.0` publishes a versioned release.
+Run `swift test` with full Xcode selected in a macOS desktop session. GitHub Actions runs the tests and checks that the app builds for Apple silicon and Intel on branch pushes and pull requests.
 
 ## License
 
