@@ -73,6 +73,7 @@ final class BlockEditor: NSTextView {
     weak var history: UndoManager?
     var onFocus: (() -> Void)?
     var onMeasure: (() -> Void)?
+    private static let links = try! NSDataDetector(types: NSTextCheckingResult.CheckingType.link.rawValue)
     private var measuredWidth: CGFloat = 0
 
     init(address: BlockAddress, text: String, history: UndoManager) {
@@ -150,6 +151,13 @@ final class BlockEditor: NSTextView {
             [.font: title, .foregroundColor: NSColor.labelColor],
             range: NSRange(location: 0, length: titleLength)
         )
+        // Rebuild links for typed, pasted and reloaded text without changing the Markdown.
+        let range = NSRange(location: 0, length: value.length)
+        for match in Self.links.matches(in: storage.string, range: range) {
+            guard let url = match.url, let scheme = url.scheme?.lowercased(),
+                  scheme == "https" || scheme == "http" else { continue }
+            storage.addAttribute(.link, value: url, range: match.range)
+        }
         storage.endEditing()
         typingAttributes = selectedRange().location <= titleLength
             ? [.font: title, .foregroundColor: NSColor.labelColor]

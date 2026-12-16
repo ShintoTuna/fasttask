@@ -11,7 +11,7 @@ final class Overlay: NSObject, NSTextViewDelegate, NSWindowDelegate {
     private let pinButton = NSButton()
     private let warning = smallLabel("")
     private let saveStatus = smallLabel("✓ Saved")
-    private let keyboardHelp = smallLabel("↑↓ Navigate     ⌥↑↓ Move block     ⇧↩ New line     ⌘↩ Act     ⌘⌫ Delete     Esc Hide")
+    private let keyboardHelp = smallLabel("↑↓ Navigate   ⌥↑↓ Move   ⇧↩ Subtext   ⌘Click Open link   ⌘↩ Act   ⌘⌫ Delete   Esc Hide")
     private let deletePrompt = smallLabel("Press ⌘⌫ again to delete this entry")
     private var saveConfirmation: Task<Void, Never>?
     private weak var confirmedRow: BlockRow?
@@ -540,6 +540,9 @@ final class Overlay: NSObject, NSTextViewDelegate, NSWindowDelegate {
         switch (event.keyCode, modifiers) {
         case (53, []): hide()
         case (35, .command): togglePin()
+        case (_, .command) where event.charactersIgnoringModifiers == "v":
+            guard let editor else { return false }
+            editor.paste(nil)
         case (18, .command): focus(BlockAddress(pane: .tasks))
         case (19, .command): focus(BlockAddress(pane: .dump))
         case (18, [.command, .shift]): showCompleted()

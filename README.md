@@ -15,6 +15,8 @@ open dist/FastTask.app
 
 Look for the checklist icon in the menu bar. To keep FastTask in Applications, quit it, move `dist/FastTask.app` to Applications, and open it from there.
 
+In Tasks and Dump, press **⇧Return** after the title to add subtext. Paste Slack message links or other web URLs with **⌘V** anywhere in the entry. **⌘Click** a link to open it. The original URL stays in the Markdown file.
+
 ## Shortcuts
 
 | Shortcut | Action |

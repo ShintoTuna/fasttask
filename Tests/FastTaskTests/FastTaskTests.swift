@@ -182,6 +182,29 @@ final class FastTaskTests: XCTestCase {
     }
 
     @MainActor
+    func testReferencesInBothPanes() throws {
+        _ = NSApplication.shared
+        let slack = "https://example.slack.com/archives/C12345678/p1797272530091989"
+        let web = "https://example.com/doc?id=1&view=all"
+        let text = "Review 📝 \(web)\nContext: \(slack)"
+        for pane in Pane.allCases {
+            var document = Markdown(pane: pane)
+            document.insert(Entry(text: text))
+            let saved = try XCTUnwrap(Markdown(document.source, pane: pane).entries.first)
+            XCTAssertEqual(saved.text, text)
+            let editor = BlockEditor(address: BlockAddress(pane: pane), text: saved.text, history: UndoManager())
+            let storage = try XCTUnwrap(editor.textStorage)
+            for reference in [web, slack] {
+                let index = (text as NSString).range(of: reference).location
+                let url = storage.attribute(.link, at: index, effectiveRange: nil) as? URL
+                XCTAssertEqual(url?.absoluteString, reference)
+            }
+            editor.setText("Review\nPlain text")
+            XCTAssertNil(storage.attribute(.link, at: 8, effectiveRange: nil))
+        }
+    }
+
+    @MainActor
     func testAppKitKeyboardWorkflow() async throws {
         _ = NSApplication.shared
         let folder = try temporaryFolder()
@@ -268,6 +291,8 @@ final class FastTaskTests: XCTestCase {
         try input("Unsaved thought")
         try key(18, .command)
         try input("Unsaved task")
+        try key(36, .shift, characters: "\r")
+        try input("Details")
         try key(19, .command)
         XCTAssertEqual(try editor().string, "Unsaved thought")
         try key(35, .command)
@@ -276,7 +301,7 @@ final class FastTaskTests: XCTestCase {
         XCTAssertFalse(overlay.pinned)
         overlay.show(on: NSScreen.main)
         XCTAssertEqual(try editor().string, "Unsaved thought")
-        XCTAssertEqual(drafts[.tasks], "Unsaved task")
+        XCTAssertEqual(drafts[.tasks], "Unsaved task\nDetails")
 
         try key(35, .command)
         try key(36)
