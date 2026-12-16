@@ -5,6 +5,7 @@ struct EntryPosition {
     var entry: Entry
     var before: UUID?
     var after: UUID?
+    var nextInGroup: UUID? = nil
 }
 
 final class EntryStore {
@@ -175,6 +176,25 @@ final class EntryStore {
         try change { $0[pane]!.move(id, by: offset) }
     }
 
+    func move(_ id: UUID, from source: Pane, to destination: Pane, before next: UUID?,
+              now: Date = Date()) throws -> EntryPosition? {
+        try change { documents in
+            guard let original = Self.position(id, pane: source, documents: documents) else { return nil }
+            if source == destination {
+                return documents[source]!.reorder(id, before: next) ? original : nil
+            }
+            if let next, documents[destination]!.entry(next)?.completed != false { return nil }
+            let last = documents[destination]!.entries.last { !$0.completed }
+            var entry = original.entry
+            entry.completed = false
+            entry.completedAt = nil
+            entry.captured = destination == .dump ? Entry.timestamp(now) : nil
+            _ = documents[source]!.remove(id)
+            documents[destination]!.insert(entry, before: next, after: last?.id)
+            return original
+        }
+    }
+
     func transition(_ id: UUID, in pane: Pane, delete: Bool = false, now: Date = Date()) throws -> EntryPosition? {
         try change { documents in
             guard let original = Self.position(id, pane: pane, documents: documents) else { return nil }
@@ -194,20 +214,30 @@ final class EntryStore {
         }
     }
 
-    func restore(_ position: EntryPosition, removing id: UUID?) throws {
+    @discardableResult
+    func restore(_ position: EntryPosition, removing id: UUID?) throws -> EntryPosition? {
         try change { documents in
+            var inverse: EntryPosition?
             var entry = position.entry
             if let id {
                 for pane in Pane.allCases {
+                    guard let prior = Self.position(id, pane: pane, documents: documents) else { continue }
+                    inverse = prior
+                    if pane == position.pane, prior.entry.completed == entry.completed {
+                        _ = documents[pane]!.reorder(id, before: position.nextInGroup)
+                        return prior
+                    }
                     if let current = documents[pane]!.remove(id) {
                         entry.text = current.text
                         entry.conflict = current.conflict
                     }
                 }
             }
+            if id != nil && inverse == nil { return nil }
             if documents[position.pane]!.entry(entry.id) == nil {
                 documents[position.pane]!.insert(entry, before: position.before, after: position.after)
             }
+            return inverse
         }
     }
 
@@ -217,7 +247,8 @@ final class EntryStore {
         return EntryPosition(
             pane: pane, entry: entries[index],
             before: entries.dropFirst(index + 1).first?.id,
-            after: index > 0 ? entries[index - 1].id : nil
+            after: index > 0 ? entries[index - 1].id : nil,
+            nextInGroup: entries.dropFirst(index + 1).first { $0.completed == entries[index].completed }?.id
         )
     }
 

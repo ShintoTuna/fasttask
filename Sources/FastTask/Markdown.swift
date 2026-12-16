@@ -297,6 +297,26 @@ struct Markdown {
         pieces.insert(.block(Block(entry: entry, original: nil, raw: [])), at: index)
     }
 
+    // Rotate only the group's block slots, retaining raw Markdown and unrelated pieces.
+    mutating func reorder(_ id: UUID, before next: UUID?) -> Bool {
+        guard let entry = entry(id) else { return false }
+        let group = indexedBlocks.filter { $0.1.entry.completed == entry.completed }
+        guard let start = group.firstIndex(where: { $0.1.entry.id == id }) else { return false }
+        var order = group
+        let moving = order.remove(at: start)
+        let end: Int
+        if let next {
+            guard let index = order.firstIndex(where: { $0.1.entry.id == next }) else { return false }
+            end = index
+        } else {
+            end = order.count
+        }
+        guard start != end else { return false }
+        order.insert(moving, at: end)
+        for (slot, block) in zip(group, order) { pieces[slot.0] = .block(block.1) }
+        return true
+    }
+
     mutating func move(_ id: UUID, by offset: Int) {
         let blocks = indexedBlocks
         guard let position = blocks.firstIndex(where: { $0.1.entry.id == id }) else { return }

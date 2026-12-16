@@ -198,9 +198,46 @@ final class BlockEditor: NSTextView {
     }
 }
 
+private final class EntryHandle: NSImageView, NSDraggingSource {
+    static let type = NSPasteboard.PasteboardType("local.fasttask.entry")
+    weak var row: BlockRow?
+    private var start: NSPoint?
+
+    override func mouseDown(with event: NSEvent) {
+        start = event.locationInWindow
+    }
+
+    override func mouseUp(with event: NSEvent) {
+        defer { start = nil }
+        guard start != nil, bounds.contains(convert(event.locationInWindow, from: nil)) else { return }
+        row?.onClick?()
+    }
+
+    override func mouseDragged(with event: NSEvent) {
+        guard let start, let row, let id = row.editor.address.id,
+              hypot(event.locationInWindow.x - start.x, event.locationInWindow.y - start.y) >= 4,
+              let bitmap = row.bitmapImageRepForCachingDisplay(in: row.bounds) else { return }
+        self.start = nil
+        row.cacheDisplay(in: row.bounds, to: bitmap)
+        let preview = NSImage(size: row.bounds.size)
+        preview.addRepresentation(bitmap)
+        let item = NSPasteboardItem()
+        item.setString(id.uuidString, forType: Self.type)
+        let drag = NSDraggingItem(pasteboardWriter: item)
+        drag.setDraggingFrame(convert(row.bounds, from: row), contents: preview)
+        beginDraggingSession(with: [drag], event: event, source: self)
+    }
+
+    func draggingSession(_ session: NSDraggingSession, sourceOperationMaskFor context: NSDraggingContext) -> NSDragOperation {
+        context == .withinApplication ? .move : []
+    }
+}
+
 final class BlockRow: NSView {
     let editor: BlockEditor
-    private let icon = NSImageView()
+    var onClick: (() -> Void)?
+    private(set) var isCompleted = false
+    private let icon = EntryHandle()
     private let detail = smallLabel("")
     private let editorHeight: NSLayoutConstraint
     private var focused = false
@@ -210,6 +247,7 @@ final class BlockRow: NSView {
         self.editor = editor
         editorHeight = editor.heightAnchor.constraint(equalToConstant: 22)
         super.init(frame: .zero)
+        icon.row = self
         icon.symbolConfiguration = .init(pointSize: 13, weight: .medium)
         let column = NSStackView(views: [editor, detail])
         column.orientation = .vertical
@@ -269,6 +307,9 @@ final class BlockRow: NSView {
 
     func update(entry: Entry?, focused: Bool, now: Date) {
         self.focused = focused
+        isCompleted = entry?.completed == true
+        icon.toolTip = entry == nil ? nil : (editor.address.pane == .dump
+            ? "Drag to reorder or move to Tasks" : "Click to complete or reopen. Drag to reorder or move to Dump.")
         let symbol: String
         if let entry {
             symbol = editor.address.pane == .dump ? "text.alignleft"
@@ -315,6 +356,9 @@ private final class DeletedRowImage: NSImageView {
 }
 
 final class PaneView: NSView {
+    var onDrop: ((BlockAddress, UUID?) -> Bool)?
+    private let pane: Pane
+    private let marker = NSView()
     let stack = NSStackView()
     let completed = NSButton(title: "", target: nil, action: nil)
     private let scroll = NSScrollView()
@@ -329,7 +373,11 @@ final class PaneView: NSView {
     }
 
     init(_ pane: Pane) {
+        self.pane = pane
         super.init(frame: .zero)
+        registerForDraggedTypes([EntryHandle.type])
+        marker.wantsLayer = true
+        marker.layer?.backgroundColor = NSColor.controlAccentColor.cgColor
         let title = NSTextField(labelWithString: pane.label)
         title.font = .systemFont(ofSize: 20, weight: .semibold)
         let key = smallLabel(pane == .tasks ? "⌘1" : "⌘2")
@@ -374,6 +422,48 @@ final class PaneView: NSView {
     }
 
     required init?(coder: NSCoder) { fatalError("init(coder:) is unavailable") }
+
+    private func target(_ sender: NSDraggingInfo) -> (BlockAddress, UUID?)? {
+        marker.removeFromSuperview()
+        guard let handle = sender.draggingSource as? EntryHandle, handle.window === window,
+              let source = handle.row, let document = scroll.documentView,
+              let draft = displayed.first else { return nil }
+        let address = source.editor.address
+        let done = pane == .tasks && source.isCompleted
+        let y = document.convert(sender.draggingLocation, from: nil).y
+        let divider = completed.convert(completed.bounds, to: document)
+        if pane == .tasks && (done ? y < divider.minY : y > divider.maxY && displayed.last !== completed) {
+            return nil
+        }
+        let group = displayed.compactMap { $0 as? BlockRow }.filter {
+            $0.editor.address.id != nil && $0.isCompleted == done && $0 !== source
+        }
+        let next = group.first { y < $0.convert($0.bounds, to: document).midY }
+        let previous = (group.last as NSView?) ?? (done ? completed : draft)
+        let line = next.map { $0.convert($0.bounds, to: document).minY - 2 }
+            ?? (previous.convert(previous.bounds, to: document).maxY + 2)
+        marker.frame = NSRect(x: 12, y: line - 1, width: max(0, document.bounds.width - 24), height: 2)
+        document.addSubview(marker)
+        return (address, next?.editor.address.id)
+    }
+
+    override func draggingEntered(_ sender: NSDraggingInfo) -> NSDragOperation {
+        draggingUpdated(sender)
+    }
+
+    override func draggingUpdated(_ sender: NSDraggingInfo) -> NSDragOperation {
+        if let event = NSApp.currentEvent { _ = scroll.documentView?.autoscroll(with: event) }
+        return target(sender) == nil ? [] : .move
+    }
+
+    override func draggingExited(_ sender: NSDraggingInfo?) { marker.removeFromSuperview() }
+    override func draggingEnded(_ sender: NSDraggingInfo) { marker.removeFromSuperview() }
+
+    override func performDragOperation(_ sender: NSDraggingInfo) -> Bool {
+        defer { marker.removeFromSuperview() }
+        guard let (source, next) = target(sender) else { return false }
+        return onDrop?(source, next) == true
+    }
 
     func show(_ views: [NSView], total: Int, completedTotal: Int = 0, expanded: Bool = false,
               deleting deletedRow: BlockRow? = nil) {

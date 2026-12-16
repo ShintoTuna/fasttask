@@ -52,6 +52,11 @@ final class Overlay: NSObject, NSTextViewDelegate, NSWindowDelegate {
         panel.isOpaque = false
         panel.hasShadow = true
         panel.handleKey = { [weak self] in self?.handle($0) ?? false }
+        for (pane, view) in panes {
+            view.onDrop = { [weak self] address, next in
+                self?.drop(address, into: pane, before: next) ?? false
+            }
+        }
         configureLayout()
         render()
     }
@@ -236,6 +241,14 @@ final class Overlay: NSObject, NSTextViewDelegate, NSWindowDelegate {
             highlight()
         }
         let row = BlockRow(editor: editor)
+        row.onClick = { [weak self, weak editor] in
+            guard let self, let editor else { return }
+            clearDeleteConfirmation()
+            focus(editor.address, selection: editor.selectedRange())
+            if editor.address.id != nil && editor.address.pane == .tasks {
+                transition(delete: false, expectedAddress: editor.address)
+            }
+        }
         rows[address] = row
         return row
     }
@@ -429,6 +442,36 @@ final class Overlay: NSObject, NSTextViewDelegate, NSWindowDelegate {
             focus(next)
         }
         return true
+    }
+
+    private func drop(_ address: BlockAddress, into pane: Pane, before next: UUID?) -> Bool {
+        clearDeleteConfirmation()
+        guard flush(), let id = address.id else { return false }
+        do {
+            let original = try store.move(id, from: address.pane, to: pane, before: next)
+            render(refocus: original == nil)
+            guard let original else { return false }
+            focus(BlockAddress(pane: pane, id: id))
+            registerMoveUndo(original)
+            return true
+        } catch {
+            setWarning(error)
+            return false
+        }
+    }
+
+    private func registerMoveUndo(_ position: EntryPosition) {
+        history.registerUndo(withTarget: self) { overlay in
+            guard overlay.flush() else { return }
+            do {
+                let inverse = try overlay.store.restore(position, removing: position.entry.id)
+                if position.entry.completed { overlay.expanded = true }
+                overlay.render()
+                overlay.focus(BlockAddress(pane: position.pane, id: position.entry.id))
+                if let inverse { overlay.registerMoveUndo(inverse) }
+            } catch { overlay.setWarning(error) }
+        }
+        history.setActionName("Move")
     }
 
     private func move(_ offset: Int) {

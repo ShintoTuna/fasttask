@@ -3,6 +3,35 @@ import XCTest
 @testable import FastTask
 
 final class FastTaskTests: XCTestCase {
+    func testDragReorderAndTransfer() throws {
+        let folder = try temporaryFolder()
+        let store = try EntryStore(folder: folder)
+        let c = try store.add("C", in: .tasks)
+        let b = try store.add("B", in: .tasks)
+        let a = try store.add("A\nhttps://example.org", in: .tasks)
+        let note = try store.add("Note", in: .dump)
+        let first = try XCTUnwrap(store.move(a, from: .tasks, to: .tasks, before: nil))
+        XCTAssertEqual(store.entries(in: .tasks).map(\.id), [b, c, a])
+        let last = try XCTUnwrap(store.restore(first, removing: a))
+        XCTAssertEqual(store.entries(in: .tasks).map(\.id), [a, b, c])
+        try store.restore(last, removing: a)
+        XCTAssertEqual(store.entries(in: .tasks).map(\.id), [b, c, a])
+        XCTAssertNil(try store.move(a, from: .tasks, to: .dump, before: UUID()))
+        _ = try store.transition(a, in: .tasks)
+        let task = try XCTUnwrap(store.move(a, from: .tasks, to: .dump, before: note))
+        let reopened = try EntryStore(folder: folder)
+        XCTAssertEqual(reopened.entries(in: .dump).map(\.text), ["A\nhttps://example.org", "Note"])
+        XCTAssertNotNil(reopened.entries(in: .dump).first?.captured)
+        XCTAssertNil(store.entry(a, in: .tasks))
+        let dump = try XCTUnwrap(store.restore(task, removing: a))
+        XCTAssertEqual(store.entry(a, in: .tasks), task.entry)
+        try store.restore(dump, removing: a)
+        _ = try store.move(a, from: .dump, to: .tasks, before: c)
+        XCTAssertEqual(store.entries(in: .tasks).map(\.id), [b, a, c])
+        XCTAssertNil(store.entry(a, in: .tasks)?.captured)
+        XCTAssertEqual(store.entry(a, in: .tasks)?.completed, false)
+    }
+
     private func temporaryFolder() throws -> URL {
         let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)

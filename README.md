@@ -15,6 +15,10 @@ open dist/FastTask.app
 
 Look for the checklist icon in the menu bar. To keep FastTask in Applications, quit it, move `dist/FastTask.app` to Applications, and open it from there.
 
+## Mouse controls
+
+Click a task circle to complete it. Expand Completed and click a checkmark to reopen it. Drag the icon beside a saved entry to reorder it within its group or move it between Tasks and Dump. The line shows where it will land. Moving to Dump clears completion and adds a capture time. Moving to Tasks creates an open task. Use ⌘Z to undo and ⇧⌘Z to redo.
+
 ## Shortcuts
 
 | Shortcut | Action |
