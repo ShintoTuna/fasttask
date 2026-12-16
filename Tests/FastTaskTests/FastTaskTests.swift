@@ -3,6 +3,48 @@ import XCTest
 @testable import FastTask
 
 final class FastTaskTests: XCTestCase {
+    @MainActor
+    func testClickTaskHandleAndDropIntoEmptyDump() throws {
+        _ = NSApplication.shared
+        let store = try EntryStore(folder: temporaryFolder())
+        let id = try store.add("Click me", in: .tasks)
+        let suite = "local.fasttask.tests." + UUID().uuidString
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let overlay = Overlay(store: store, drafts: Drafts(defaults: defaults))
+        overlay.show(on: NSScreen.main)
+        defer { overlay.hide() }
+        let content = try XCTUnwrap(overlay.panel.contentView)
+        func panes(in view: NSView) -> [PaneView] {
+            if let pane = view as? PaneView { return [pane] }
+            return view.subviews.flatMap { panes(in: $0) }
+        }
+        let tasks = try XCTUnwrap(panes(in: content).first { $0.visibleBlocks.first?.pane == .tasks })
+        let dump = try XCTUnwrap(panes(in: content).first { $0.visibleBlocks.first?.pane == .dump })
+        func clickHandle() throws {
+            content.layoutSubtreeIfNeeded()
+            let row = try XCTUnwrap(tasks.stack.arrangedSubviews.compactMap { $0 as? BlockRow }
+                .first { $0.editor.address.id == id })
+            let icon = try XCTUnwrap(row.subviews.first { $0 is NSImageView })
+            let point = icon.convert(NSPoint(x: icon.bounds.midX, y: icon.bounds.midY), to: nil)
+            XCTAssertTrue(content.hitTest(point) === icon)
+            for type in [NSEvent.EventType.leftMouseDown, .leftMouseUp] {
+                let event = try XCTUnwrap(NSEvent.mouseEvent(with: type, location: point, modifierFlags: [],
+                    timestamp: 0, windowNumber: overlay.panel.windowNumber, context: nil,
+                    eventNumber: 1, clickCount: 1, pressure: 1))
+                if type == .leftMouseDown { icon.mouseDown(with: event) } else { icon.mouseUp(with: event) }
+            }
+        }
+        try clickHandle()
+        XCTAssertEqual(store.entry(id, in: .tasks)?.completed, true)
+        tasks.completed.performClick(nil)
+        try clickHandle()
+        XCTAssertEqual(store.entry(id, in: .tasks)?.completed, false)
+        XCTAssertEqual(dump.onDrop?(BlockAddress(pane: .tasks, id: id), nil), true)
+        XCTAssertEqual(store.entry(id, in: .dump)?.text, "Click me")
+        XCTAssertNil(store.entry(id, in: .tasks))
+    }
+
     func testDragReorderAndTransfer() throws {
         let folder = try temporaryFolder()
         let store = try EntryStore(folder: folder)
